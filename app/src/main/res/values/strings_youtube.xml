@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="youtube_title">YouTube</string>
+    <string name="youtube_subtitle">Search YouTube Music and tap a song to play it</string>
+
+    <string name="youtube_action_play">Play</string>
+
+    <string name="youtube_search_hint">Search songs</string>
+    <string name="youtube_clear_search">Clear search</string>
+    <string name="youtube_search_min_length">Type at least 2 letters to search YouTube.</string>
+    <string name="youtube_no_results">No songs match your search.</string>
+    <string name="youtube_error_loading">Couldn\'t reach YouTube. Check your connection.</string>
+    <string name="youtube_retry">Try again</string>
+</resources>

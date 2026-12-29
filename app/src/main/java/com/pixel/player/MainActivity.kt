@@ -884,6 +884,7 @@ class MainActivity : ComponentActivity() {
                 Screen.Licenses.route,
                 Screen.Stats.route,
                 Screen.Radio.route,
+                Screen.YouTube.route,
                 Screen.Recap.route,
                 Screen.RecapHub.route,
                 Screen.EditTransition.route,
@@ -1053,6 +1054,7 @@ class MainActivity : ComponentActivity() {
                             popUpTo(Screen.Home.route)
                         }
                         DrawerDestination.Radio -> navController.navigateSafely(Screen.Radio.route)
+                        DrawerDestination.YouTube -> navController.navigateSafely(Screen.YouTube.route)
                         DrawerDestination.Stats -> navController.navigateSafely(Screen.Stats.createRoute())
                         DrawerDestination.Equalizer -> navController.navigateSafely(Screen.Equalizer.route)
                         DrawerDestination.Bookmarks -> navController.navigateSafely(Screen.AudioBookmarks.route)

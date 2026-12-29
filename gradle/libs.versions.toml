@@ -12,6 +12,7 @@ guava = "33.7.2-android"
 hiltAndroid = "2.61"
 hiltNavigationCompose = "1.4.0"
 ktor = "3.6.3"
+innertubex = "v0.14.0"
 kotlin = "2.5.0"
 coreKtx = "1.20.0"
 junit = "4.13.2"
@@ -139,6 +140,8 @@ kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-cor
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinxSerializationJson" }
 ktor-server-core = { group = "io.ktor", name = "ktor-server-core-jvm", version.ref = "ktor" }
 ktor-server-cio = { group = "io.ktor", name = "ktor-server-cio-jvm", version.ref = "ktor" }
+ktor-client-okhttp = { group = "io.ktor", name = "ktor-client-okhttp", version.ref = "ktor" }
+innertubex = { group = "com.github.MetrolistGroup.innertubex", name = "innertubex", version.ref = "innertubex" }
 material = { module = "com.google.android.material:material", version.ref = "material" }
 smooth-corner-rect-android-compose = { module = "com.github.racra:smooth-corner-rect-android-compose", version.ref = "smoothCornerRectAndroidCompose" }
 timber = { module = "com.jakewharton.timber:timber", version.ref = "timber" }

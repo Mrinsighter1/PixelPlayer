@@ -43,6 +43,16 @@ internal fun isServerUnreachable(error: Throwable?): Boolean {
 private val UNREACHABLE_STATUS_CODES = setOf(408, 429, 502, 503, 504)
 
 /**
+ * Whether [error] is an HTTP 403. For a YouTube song that is how an expired signed stream URL
+ * fails; resolving again gives a fresh one, so the song is reloaded instead of skipped.
+ */
+@OptIn(UnstableApi::class)
+internal fun isHttpForbidden(error: Throwable?): Boolean =
+    generateSequence(error) { it.cause }
+        .filterIsInstance<HttpDataSource.InvalidResponseCodeException>()
+        .any { it.responseCode == 403 }
+
+/**
  * Keeps trying to load a cloud song while its server can't be reached. The player stays on the
  * song, buffering at its position, and goes on by itself once the server is back. After
  * [MAX_WAIT_MS] without any progress the error reaches the player, when its buffer is used up.
@@ -160,11 +170,24 @@ internal class SongLengthExtractorsFactory(private val delegate: ExtractorsFacto
  * with stays until its end, because a download that finishes meanwhile can have another quality,
  * where the same position in the song is at another byte.
  */
+/** A resolved stream address, with the request headers its server expects, if any. */
+internal data class CloudResolvedStream(
+    val uri: Uri,
+    val headers: Map<String, String> = emptyMap()
+)
+
 @OptIn(UnstableApi::class)
 internal class CloudSourceResolver(
     private val findDownload: (Uri) -> Uri?,
-    private val resolveStream: (Uri) -> Uri
+    private val resolveStream: (Uri) -> CloudResolvedStream
 ) : ResolvingDataSource.Resolver {
+
+    /** For streams that need no headers, such as the local cloud proxies. */
+    constructor(findDownload: (Uri) -> Uri?, resolveStream: (Uri) -> Uri) : this(
+        findDownload,
+        { uri -> CloudResolvedStream(resolveStream(uri)) }
+    )
+
     private var isChosen = false
     private var download: Uri? = null
 
@@ -175,6 +198,13 @@ internal class CloudSourceResolver(
             download = findDownload(uri)
             isChosen = true
         }
-        return dataSpec.withUri(download ?: resolveStream(uri))
+        val downloaded = download
+        if (downloaded != null) return dataSpec.withUri(downloaded)
+        val stream = resolveStream(uri)
+        if (stream.headers.isEmpty()) return dataSpec.withUri(stream.uri)
+        return dataSpec.buildUpon()
+            .setUri(stream.uri)
+            .setHttpRequestHeaders(dataSpec.httpRequestHeaders + stream.headers)
+            .build()
     }
 }
