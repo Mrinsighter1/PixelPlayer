@@ -34,7 +34,9 @@ data class ResolvedYouTubeStream(
  * profile that produced the bad URL is excluded on the retry.
  */
 @Singleton
-class YouTubeStreamResolver @Inject constructor() {
+class YouTubeStreamResolver @Inject constructor(
+    private val accountRepository: YouTubeAccountRepository,
+) {
 
     private val cache = ConcurrentHashMap<String, ResolvedYouTubeStream>()
     private val lastProfileByVideo = ConcurrentHashMap<String, String>()
@@ -67,6 +69,8 @@ class YouTubeStreamResolver @Inject constructor() {
         cache[videoId]?.takeIf { it.expiresAtMs - EXPIRY_MARGIN_MS > System.currentTimeMillis() }
 
     private suspend fun extract(videoId: String): ResolvedYouTubeStream {
+        // Signed-in extraction when an account is connected; guest otherwise.
+        accountRepository.ensureSessionApplied()
         YouTubeClientHolder.prewarmOnce()
         val excluded = excludedByVideo[videoId]?.toSet() ?: emptySet()
         val stream = YouTubeClientHolder.extractor.extract(

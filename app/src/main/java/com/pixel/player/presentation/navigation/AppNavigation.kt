@@ -211,6 +211,9 @@ fun AppNavigation(
                             },
                             onOpenJellyfinDashboard = {
                                 navController.navigateSafely(Screen.JellyfinDashboard.route)
+                            },
+                            onOpenYouTube = {
+                                navController.navigateSafely(Screen.YouTube.route)
                             }
                         )
                     }

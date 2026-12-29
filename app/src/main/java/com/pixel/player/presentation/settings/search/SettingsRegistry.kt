@@ -447,7 +447,7 @@ object SettingsRegistry {
                 type = SettingType.NAVIGABLE_CARD,
                 keywordsStatic = listOf(
                     "accounts", "navidrome", "jellyfin", "subsonic", "streaming",
-                    "server", "login", "favorites", "favourites", "sync"
+                    "server", "login", "favorites", "favourites", "sync", "youtube"
                 )
             ),
             // An action because the Navidrome dashboard declares no highlightKey argument.
@@ -523,6 +523,19 @@ object SettingsRegistry {
                 type = SettingType.NAVIGABLE_CARD,
                 keywordsStatic = listOf(
                     "sd card", "memory card", "usb", "external storage", "internal storage", "move downloads", "offline"
+                )
+            ),
+            SettingSpec(
+                id = "accounts_youtube",
+                itemKey = "item_accounts_youtube",
+                titleRes = R.string.youtube_account_title,
+                subtitleRes = R.string.youtube_account_search_subtitle,
+                category = SettingsCategory.LIBRARY,
+                subscreenRoute = Screen.Accounts.createRoute(),
+                type = SettingType.NAVIGABLE_CARD,
+                keywordsStatic = listOf(
+                    "youtube", "youtube music", "yt music", "liked", "library",
+                    "playlists", "sync", "login", "google"
                 )
             ),
             SettingSpec(
