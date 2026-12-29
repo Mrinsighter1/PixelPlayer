@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.plus
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -41,8 +42,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AllInclusive
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SmartDisplay
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ColorScheme
@@ -104,6 +107,8 @@ import com.pixel.player.presentation.utils.rememberAcrossRecreation
 import com.pixel.player.presentation.viewmodel.PlayerUiState
 import com.pixel.player.presentation.viewmodel.PlayerViewModel
 import com.pixel.player.presentation.viewmodel.SearchResults
+import com.pixel.player.presentation.viewmodel.YouTubeMainSearchState
+import com.pixel.player.presentation.viewmodel.YouTubeMainSearchViewModel
 import com.pixel.player.presentation.viewmodel.sharedPlayerViewModel
 import com.pixel.player.ui.theme.LocalPixelPlayerDarkTheme
 import com.pixel.player.ui.theme.appCornerShape
@@ -190,6 +195,7 @@ import com.pixel.player.presentation.components.subcomps.SelectionActionRow
 import com.pixel.player.presentation.viewmodel.CloudDownloadsViewModel
 import com.pixel.player.utils.albumLabel
 import com.pixel.player.utils.artistLabel
+import com.pixel.player.utils.formatDuration
 import androidx.compose.runtime.State
 import androidx.compose.ui.unit.Dp
 
@@ -223,7 +229,8 @@ fun SearchScreen(
     playlistViewModel: PlaylistViewModel = hiltViewModel(),
     navController: NavHostController,
     onSearchBarActiveChange: (Boolean) -> Unit = {},
-    cloudDownloadsViewModel: CloudDownloadsViewModel = hiltViewModel()
+    cloudDownloadsViewModel: CloudDownloadsViewModel = hiltViewModel(),
+    youTubeSearchViewModel: YouTubeMainSearchViewModel = hiltViewModel()
 ) {
     val searchScreenEnteredAt = remember { android.os.SystemClock.elapsedRealtime() }
     LaunchedEffect(playerViewModel) {
@@ -396,10 +403,25 @@ fun SearchScreen(
         }
     }
 
+    // YouTube Music songs join the All and Songs results; the other chips are
+    // about the library's own albums, artists, playlists and lyrics.
+    val youTubeSearchEnabled =
+        currentFilter == SearchFilterType.ALL || currentFilter == SearchFilterType.SONGS
     // A filter change re-runs the query inside the search holder, so only the query restarts it.
     LaunchedEffect(searchQuery) {
         playerViewModel.performSearch(searchQuery)
+        youTubeSearchViewModel.onSearchChanged(searchQuery, enabled = youTubeSearchEnabled)
     }
+    // A chip change is not typing, so the YouTube section follows it at once,
+    // like the local results do.
+    LaunchedEffect(currentFilter) {
+        youTubeSearchViewModel.onSearchChanged(
+            searchQuery,
+            enabled = youTubeSearchEnabled,
+            immediate = true
+        )
+    }
+    val youTubeSearchState by youTubeSearchViewModel.state.collectAsStateWithLifecycle()
     // Collected here, because the search runs for as long as someone looks at its results.
     val searchResults by playerViewModel.searchResults.collectAsStateWithLifecycle()
     val handleSongMoreOptionsClick: (Song) -> Unit = { song ->
@@ -641,11 +663,17 @@ fun SearchScreen(
                         }
                     }
                 } else {
+                    // The YouTube section answers the same text, so a library with
+                    // no match still lists YouTube songs instead of the empty state,
+                    // and its loading row stands in for that state while it runs.
+                    val youTubeForQuery = youTubeSearchState
+                        .takeIf { youTubeSearchEnabled && it.query == searchQuery.trim() }
                     val currentSearch = ShownSearch(
                         query = searchQuery,
                         results = searchResults,
                         content = when {
                             searchResults.items.isNotEmpty() -> SearchResultsContent.LIST
+                            youTubeForQuery?.isVisible == true -> SearchResultsContent.LIST
                             searchResults.query == searchQuery.trim() && searchResults.filter == currentFilter ->
                                 SearchResultsContent.EMPTY
                             else -> SearchResultsContent.LOADING
@@ -745,6 +773,26 @@ fun SearchScreen(
                                     SearchResultsContent.LIST -> SearchResultsList(
                                         results = search.results,
                                         searchQuery = search.query,
+                                        // Only the section answering the shown text, never
+                                        // rows left over from the previous query.
+                                        youTubeState = youTubeSearchState
+                                            .takeIf { it.query == search.query.trim() }
+                                            ?: YouTubeMainSearchState(),
+                                        onYouTubeSongClick = { songs, index ->
+                                            playerViewModel.resumeQueue(
+                                                songs = songs,
+                                                startIndex = index,
+                                                positionMs = 0L,
+                                                queueName = context.getString(
+                                                    R.string.youtube_search_queue_name,
+                                                    search.query.trim()
+                                                )
+                                            )
+                                            focusManager.clearFocus()
+                                            if (searchQuery.isNotBlank()) {
+                                                playerViewModel.onSearchQuerySubmitted(searchQuery)
+                                            }
+                                        },
                                         playerViewModel = playerViewModel,
                                         onItemSelected = {
                                             // A field that keeps focus opens the keyboard again
@@ -1308,7 +1356,9 @@ fun SearchResultsList(
     selectedPlaylistIds: Set<String> = emptySet(),
     getPlaylistSelectionIndex: (String) -> Int? = { null },
     onPlaylistLongPress: (Playlist) -> Unit = {},
-    onPlaylistSelectionToggle: (Playlist) -> Unit = {}
+    onPlaylistSelectionToggle: (Playlist) -> Unit = {},
+    youTubeState: YouTubeMainSearchState = YouTubeMainSearchState(),
+    onYouTubeSongClick: (ImmutableList<Song>, Int) -> Unit = { _, _ -> }
 ) {
     val localDensity = LocalDensity.current
     val continuousPlayback by playerViewModel.searchContinuousPlayback.collectAsStateWithLifecycle()
@@ -1365,16 +1415,27 @@ fun SearchResultsList(
     val isSongListCut = groupedResults[SearchFilterType.SONGS]?.let { it.size >= results.filter.songLimit } == true
 
     val dragSelectState = rememberDragToSelectState<Song>()
+    // The YouTube Music section sits after the library's songs (or first, when
+    // the library has none), so its rows are part of the index map below even
+    // though they are not selectable.
+    val youTubeRowCount = if (youTubeState.isVisible) {
+        1 + if (youTubeState.isLoading) 1 else youTubeState.songs.size
+    } else {
+        0
+    }
+    val hasLocalSongs = groupedResults[SearchFilterType.SONGS].orEmpty().isNotEmpty()
     // Section headers, albums, artists and playlists share the list with the songs but are not
     // selectable, so each list index maps to its song, if any.
-    val dragSelectRows = remember(groupedResults, isSongListCut) {
+    val dragSelectRows = remember(groupedResults, isSongListCut, youTubeRowCount, hasLocalSongs) {
         buildList<Song?> {
+            if (!hasLocalSongs) repeat(youTubeRowCount) { add(null) }
             sectionOrder.forEach { filterType ->
                 val itemsForSection = groupedResults[filterType].orEmpty()
                 if (itemsForSection.isNotEmpty()) {
                     add(null)
                     itemsForSection.forEach { add((it as? SearchResultItem.SongItem)?.song) }
                     if (filterType == SearchFilterType.SONGS && isSongListCut) add(null)
+                    if (filterType == SearchFilterType.SONGS) repeat(youTubeRowCount) { add(null) }
                 }
             }
         }
@@ -1389,6 +1450,53 @@ fun SearchResultsList(
             with(localDensity) { keyboard.getBottom(this).toDp() },
             if (hasCurrentSong) bottomBarHeight + MiniPlayerHeight else bottomBarHeight
         )
+    }
+
+    // YouTube Music songs for the same query. Tapping one plays it with the
+    // rest of the section as the queue; while a library selection is open the
+    // rows wait, like the other kinds of results.
+    val anySelectionMode = isSongSelectionMode || isAlbumSelectionMode || isPlaylistSelectionMode
+    fun LazyListScope.youTubeMusicSection() {
+        if (!youTubeState.isVisible) return
+        item(key = "header_youtube_music", contentType = "search_section_header") {
+            SearchResultSectionHeader(
+                title = stringResource(R.string.youtube_search_section_title),
+                trailingContent = {
+                    Icon(
+                        imageVector = Icons.Rounded.SmartDisplay,
+                        contentDescription = stringResource(R.string.youtube_search_badge_cd),
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+            )
+        }
+        if (youTubeState.isLoading) {
+            item(key = "youtube_music_loading", contentType = "youtube_music_loading") {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 4.dp, bottom = 12.dp)
+                ) {
+                    DelayedLoadingIndicator()
+                }
+            }
+        } else {
+            items(
+                count = youTubeState.songs.size,
+                key = { index -> "youtube_${youTubeState.songs[index].id}" },
+                contentType = { "youtube_song" }
+            ) { index ->
+                Box(modifier = Modifier.padding(bottom = 12.dp)) {
+                    YouTubeSearchSongItem(
+                        song = youTubeState.songs[index],
+                        playbackHighlightState = playbackHighlightState,
+                        enabled = !anySelectionMode,
+                        onClick = { onYouTubeSongClick(youTubeState.songs, index) }
+                    )
+                }
+            }
+        }
     }
 
     LazyColumn(
@@ -1412,6 +1520,7 @@ fun SearchResultsList(
         state = listState,
         contentPadding = searchListPadding(top = 8.dp)
     ) {
+        if (!hasLocalSongs) youTubeMusicSection()
         sectionOrder.forEach { filterType ->
             val itemsForSection = groupedResults[filterType] ?: emptyList()
 
@@ -1590,6 +1699,108 @@ fun SearchResultsList(
                         )
                     }
                 }
+            }
+            if (filterType == SearchFilterType.SONGS) youTubeMusicSection()
+        }
+    }
+}
+
+/**
+ * A YouTube Music song in the main search: artwork, title, artist, duration
+ * and the YouTube badge. It is not a library song, so there is no selection
+ * or more-options menu; tapping plays it.
+ */
+@Composable
+private fun YouTubeSearchSongItem(
+    song: Song,
+    playbackHighlightState: State<PlaybackHighlightState>,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    val isCurrent = playbackHighlightState.value.currentSongId == song.id
+    val itemShape = appCornerShape(26.dp)
+    Card(
+        onClick = onClick,
+        enabled = enabled,
+        shape = itemShape,
+        colors = CardDefaults.cardColors(
+            containerColor = if (isCurrent) {
+                MaterialTheme.colorScheme.secondaryContainer
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerLow
+            },
+            contentColor = if (isCurrent) {
+                MaterialTheme.colorScheme.onSecondaryContainer
+            } else {
+                MaterialTheme.colorScheme.onSurface
+            }
+        ),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            SmartImage(
+                model = song.albumArtUriString,
+                contentDescription = stringResource(R.string.cd_album_art_of, song.title),
+                targetSize = SmartImageListTargetSize,
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(itemShape)
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.Center
+            ) {
+                Text(
+                    text = song.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = song.displayArtist,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    color = if (isCurrent) {
+                        MaterialTheme.colorScheme.onSecondaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                )
+            }
+            if (isCurrent) {
+                Icon(
+                    imageVector = Icons.Rounded.GraphicEq,
+                    contentDescription = null,
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                )
+            }
+            Icon(
+                imageVector = Icons.Rounded.SmartDisplay,
+                contentDescription = stringResource(R.string.youtube_search_badge_cd),
+                tint = MaterialTheme.colorScheme.error,
+                modifier = Modifier
+                    .padding(start = 8.dp)
+                    .size(20.dp)
+            )
+            if (song.duration > 0L) {
+                Text(
+                    text = formatDuration(song.duration),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (isCurrent) {
+                        MaterialTheme.colorScheme.onSecondaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    modifier = Modifier.padding(start = 8.dp)
+                )
             }
         }
     }

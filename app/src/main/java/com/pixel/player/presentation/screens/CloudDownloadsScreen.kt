@@ -654,7 +654,11 @@ private fun DownloadItemCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = download.provider.replaceFirstChar { it.uppercase() },
+                    text = if (download.provider == "youtube") {
+                        stringResource(R.string.youtube_downloads_provider)
+                    } else {
+                        download.provider.replaceFirstChar { it.uppercase() }
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1

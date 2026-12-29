@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Radio
+import androidx.compose.material.icons.rounded.SmartDisplay
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DrawerState
 import androidx.compose.material3.DrawerValue
@@ -82,6 +83,7 @@ private val PredictiveBackMaxOffset = 16.dp
 sealed class DrawerDestination(val route: String) {
     object Home : DrawerDestination("home")
     object Radio : DrawerDestination("radio")
+    object YouTube : DrawerDestination("youtube")
     object Stats : DrawerDestination("stats")
     object Equalizer : DrawerDestination("equalizer")
     object Bookmarks : DrawerDestination("audio_bookmarks")
@@ -354,6 +356,14 @@ private fun DrawerContent(
                     onClick = { onDestinationSelected(DrawerDestination.Radio) }
                 )
             }
+
+            // YouTube is not a configurable shortcut yet, so it always shows, like Settings.
+            DrawerItem(
+                icon = rememberVectorPainter(Icons.Rounded.SmartDisplay),
+                label = stringResource(R.string.youtube_title),
+                selected = selectedRoute == DrawerDestination.YouTube.route,
+                onClick = { onDestinationSelected(DrawerDestination.YouTube) }
+            )
 
             if (SidebarShortcutKeys.STATS in enabledShortcuts) {
                 DrawerItem(

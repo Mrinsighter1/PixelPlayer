@@ -50,6 +50,11 @@ data class Song(
     val isCueTrack: Boolean
         get() = cueStartMs != null && cueEndMs != null
 
+    /** The YouTube video id of a YouTube song (`youtube:<videoId>`), else null. Not stored. */
+    val youTubeVideoId: String?
+        get() = id.removePrefix(SongSource.YOUTUBE_ID_PREFIX)
+            .takeIf { id.startsWith(SongSource.YOUTUBE_ID_PREFIX) && it.isNotBlank() }
+
     /**
      * Returns the display string for artists.
      * Preserves the original credit and adds guests extracted during sync.

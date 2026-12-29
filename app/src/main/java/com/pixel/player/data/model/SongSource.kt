@@ -13,6 +13,9 @@ enum class SongSource {
     /** A song on a Navidrome or Jellyfin server. */
     SERVER,
 
+    /** A YouTube song found by search. It has no library row and is not stored anywhere. */
+    YOUTUBE,
+
     /** A live radio station. */
     RADIO,
 
@@ -23,20 +26,26 @@ enum class SongSource {
         /** Starts the id of an [EXTERNAL] song; the address it was opened from follows. */
         const val EXTERNAL_ID_PREFIX = "external:"
 
+        /** Starts the id of a [YOUTUBE] song; the video id follows. */
+        const val YOUTUBE_ID_PREFIX = "youtube:"
+
         fun of(song: Song): SongSource = when {
             RadioStationMedia.isStation(song.id) -> RADIO
+            song.id.startsWith(YOUTUBE_ID_PREFIX) ||
+                song.contentUriString.startsWith("youtube://", ignoreCase = true) -> YOUTUBE
             CloudOfflineRepository.isCloudSong(song) -> SERVER
             (song.id.toLongOrNull() ?: 0L) > 0L -> LOCAL
             else -> EXTERNAL
         }
 
         /**
-         * Whether a playlist can hold [songId]. Stations and files opened from other apps have no
-         * library row to show in one. Server songs played without a library row keep their direct
-         * ids: playlists on their server know them.
+         * Whether a playlist can hold [songId]. Stations, files opened from other apps and
+         * YouTube songs have no library row to show in one. Server songs played without a
+         * library row keep their direct ids: playlists on their server know them.
          */
         fun canBeStoredInPlaylist(songId: String): Boolean =
-            !RadioStationMedia.isStation(songId) && !songId.startsWith(EXTERNAL_ID_PREFIX)
+            !RadioStationMedia.isStation(songId) && !songId.startsWith(EXTERNAL_ID_PREFIX) &&
+                !songId.startsWith(YOUTUBE_ID_PREFIX)
     }
 }
 
@@ -112,6 +121,13 @@ fun Song.actionsIn(appStorage: File): Set<SongAction> {
             actions += SongAction.SHARE_LINK
         }
 
+        SongSource.YOUTUBE -> {
+            // No library row and no file of its own: its link can be shared, and it can
+            // be downloaded for offline play through the cloud download queue.
+            actions += SongAction.SHARE_LINK
+            actions += SongAction.DOWNLOAD
+        }
+
         SongSource.EXTERNAL -> {
             actions += SongAction.SHARE_FILE
             if (isUserFile(path, appStorage)) {
@@ -132,7 +148,7 @@ fun List<Song>.withEditableTags(appStorage: File): List<Song> =
 /** The MediaStore id of this song's file, or null when MediaStore isn't where it came from. */
 fun Song.mediaStoreAudioId(): Long? = when (SongSource.of(this)) {
     SongSource.LOCAL -> id.toLong()
-    SongSource.SERVER, SongSource.RADIO -> null
+    SongSource.SERVER, SongSource.RADIO, SongSource.YOUTUBE -> null
     SongSource.EXTERNAL ->
         mediaStoreAudioId(id.removePrefix(SongSource.EXTERNAL_ID_PREFIX)) ?: mediaStoreAudioId(contentUriString)
 }

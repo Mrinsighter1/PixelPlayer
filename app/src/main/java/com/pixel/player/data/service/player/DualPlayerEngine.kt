@@ -83,6 +83,7 @@ import javax.inject.Singleton
 import kotlin.coroutines.resume
 
 import com.pixel.player.data.navidrome.NavidromeStreamProxy
+import com.pixel.player.data.youtube.YouTubeStreamResolver
 
 data class ActiveDecoderInfo(
     val name: String,
@@ -533,6 +534,7 @@ class DualPlayerEngine @Inject constructor(
     private val navidromeStreamProxyProvider: dagger.Lazy<NavidromeStreamProxy>,
     private val jellyfinStreamProxyProvider: dagger.Lazy<com.pixel.player.data.jellyfin.JellyfinStreamProxy>,
     private val cloudOfflineRepositoryProvider: dagger.Lazy<CloudOfflineRepository>,
+    private val youTubeStreamResolverProvider: dagger.Lazy<YouTubeStreamResolver>,
     private val equalizerManager: EqualizerManager,
     private val okHttpClientProvider: dagger.Lazy<OkHttpClient>,
     private val surroundDownmix: SurroundDownmixPreferences,
@@ -578,8 +580,10 @@ class DualPlayerEngine @Inject constructor(
         private const val PRE_RESOLUTION_DELAY_MS = 600L
         private const val BUFFER_ROUNDING_MS = 100L
         private val LOCAL_MEDIA_SCHEMES = setOf("content", "file", "android.resource")
-        private val REMOTE_MEDIA_SCHEMES = setOf("http", "https", "navidrome", "jellyfin")
-        private val CLOUD_PROXY_SCHEMES = setOf("navidrome", "jellyfin")
+        private val REMOTE_MEDIA_SCHEMES = setOf("http", "https", "navidrome", "jellyfin", "youtube")
+        // Schemes whose address has to be resolved before it can be opened: the server
+        // proxies, and YouTube's signed stream URLs.
+        private val CLOUD_PROXY_SCHEMES = setOf("navidrome", "jellyfin", "youtube")
     }
 
     data class TransitionTarget(
@@ -794,6 +798,17 @@ class DualPlayerEngine @Inject constructor(
         val isActivePlayer = (::playerA.isInitialized && player === playerA) ||
             (player === playerB && crossfade.presentsIncoming)
         if (!isActivePlayer) return
+        // An expired YouTube stream URL answers 403. This listener runs before the
+        // service's, which reloads the song (see playbackErrorStep), so dropping the
+        // resolver's cached URL here makes that reload resolve a fresh one.
+        if (isHttpForbidden(error)) {
+            youTubeVideoIdOf(player.currentMediaItem?.localConfiguration?.uri?.toString())
+                ?.let { videoId ->
+                    Timber.tag("DualPlayerEngine")
+                        .w("YouTube stream for %s answered 403; resolving a fresh URL", videoId)
+                    runCatching { youTubeStreamResolverProvider.get().invalidate(videoId) }
+                }
+        }
         val mediaId = player.currentMediaItem?.mediaId
         val playerOutputMode = if (player === playerB) auxiliaryOutputMode else builtOutputMode
         var fallbackRendererName: String? = null
@@ -1949,21 +1964,38 @@ class DualPlayerEngine @Inject constructor(
     }
 
     /** The download of a cloud song, or null to stream it. Runs on ExoPlayer's loading thread. */
-    private fun findDownloadedCopy(uri: Uri): Uri? = try {
-        runBlocking { cloudOfflineRepository.resolveLocalUri(uri.toString()) }
-    } catch (_: InterruptedException) {
-        // The load was cancelled, for example by a seek; the next one asks again.
-        throw InterruptedIOException()
-    } catch (e: Exception) {
-        Timber.tag("DualPlayerEngine").w(e, "Offline copy lookup failed")
-        null
+    private fun findDownloadedCopy(uri: Uri): Uri? {
+        // Downloaded YouTube songs play from their file like any cloud download.
+        return try {
+            runBlocking { cloudOfflineRepository.resolveLocalUri(uri.toString()) }
+        } catch (_: InterruptedException) {
+            // The load was cancelled, for example by a seek; the next one asks again.
+            throw InterruptedIOException()
+        } catch (e: Exception) {
+            Timber.tag("DualPlayerEngine").w(e, "Offline copy lookup failed")
+            null
+        }
     }
 
     /**
      * The proxy address that streams a cloud song. Runs on ExoPlayer's loading thread, where
      * blocking is allowed, so playback doesn't depend on the address being looked up beforehand.
      */
-    private fun resolveStreamForLoad(uri: Uri): Uri {
+    private fun resolveStreamForLoad(uri: Uri): CloudResolvedStream {
+        // A YouTube song resolves to a signed URL plus the headers it was signed for;
+        // there is no proxy and no ready shortcut for it.
+        if (uri.scheme == "youtube") {
+            val videoId = youTubeVideoIdOf(uri.toString())
+                ?: throw IOException("Could not resolve youtube stream: no video id in $uri")
+            val stream = try {
+                runBlocking { youTubeStreamResolverProvider.get().resolve(videoId) }
+            } catch (_: InterruptedException) {
+                throw InterruptedIOException()
+            } catch (e: Exception) {
+                throw IOException("Failed to resolve youtube stream", e)
+            }
+            return CloudResolvedStream(Uri.parse(stream.url), stream.headers)
+        }
         val resolved = resolveReadyCloudProxyUri(uri) ?: try {
             runBlocking { resolveCloudStream(uri) }
         } catch (_: InterruptedException) {
@@ -1976,7 +2008,7 @@ class DualPlayerEngine @Inject constructor(
         // No proxy can serve a raw cloud scheme; fail with a clear cause
         // instead of letting DefaultDataSource report an opaque scheme error.
         if (resolved == null) throw IOException("Could not resolve ${uri.scheme} stream")
-        return resolved
+        return CloudResolvedStream(resolved)
     }
 
     private fun resolveReadyCloudProxyUri(uri: Uri): Uri? {
@@ -2272,7 +2304,7 @@ class DualPlayerEngine @Inject constructor(
     }
 
     suspend fun resolveCloudUri(uri: Uri): Uri = withContext(Dispatchers.IO) {
-        val downloaded = try {
+        val downloaded = if (uri.scheme == "youtube") null else try {
             cloudOfflineRepository.resolveLocalUri(uri.toString())
         } catch (error: Exception) {
             Timber.tag("DualPlayerEngine").w(error, "Offline copy lookup failed")
@@ -2284,6 +2316,11 @@ class DualPlayerEngine @Inject constructor(
     private suspend fun resolveCloudStream(uri: Uri): Uri? = when (uri.scheme) {
         "navidrome" -> resolveNavidromeUriAsync(uri.toString())
         "jellyfin" -> resolveJellyfinUriAsync(uri.toString())
+        // Warms the resolver's cache ahead of the load; the load itself resolves again
+        // through resolveStreamForLoad so it also gets the stream's headers.
+        "youtube" -> youTubeVideoIdOf(uri.toString())?.let { videoId ->
+            Uri.parse(youTubeStreamResolverProvider.get().resolve(videoId).url)
+        }
         else -> null
     }
 

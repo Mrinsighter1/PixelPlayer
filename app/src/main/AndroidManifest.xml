@@ -214,6 +214,13 @@
             android:theme="@style/Theme.PixelPlayer"
             android:windowSoftInputMode="adjustResize" />
 
+        <activity
+            android:name=".presentation.youtube.auth.YouTubeLoginActivity"
+            android:exported="false"
+            android:label="Sign in to YouTube Music"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.PixelPlayer"
+            android:windowSoftInputMode="adjustResize" />
 
         <activity
             android:name=".ExternalPlayerActivity"

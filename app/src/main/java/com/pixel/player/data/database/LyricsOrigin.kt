@@ -17,10 +17,13 @@ object LyricsOrigin {
     /** Read from the media server of a streamed song. */
     const val SERVER = "server"
 
+    /** Fetched from YouTube Music for a YouTube song. */
+    const val YOUTUBE = "youtube"
+
     /**
      * Whether lyrics with this [source] are the user's own choice, which no automatic source may
      * replace. Backups can restore lyrics without a known source, so those count as chosen.
      */
     fun isUserChoice(source: String?): Boolean =
-        source != REMOTE && source != LOCAL_FILE && source != SERVER
+        source != REMOTE && source != LOCAL_FILE && source != SERVER && source != YOUTUBE
 }

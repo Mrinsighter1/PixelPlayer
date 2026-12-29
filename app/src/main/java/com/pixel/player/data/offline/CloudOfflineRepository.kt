@@ -640,6 +640,9 @@ class CloudOfflineRepository @Inject constructor(
         ) {
             "navidrome" -> "navidrome"
             "jellyfin" -> "jellyfin"
+            // YouTube songs download through the same queue; the worker resolves a
+            // fresh signed stream URL at download time.
+            "youtube" -> "youtube"
             else -> null
         }
 

@@ -14,6 +14,7 @@ import com.pixel.player.data.network.navidrome.FakeSubsonicServer.Companion.http
 import com.pixel.player.data.network.navidrome.FakeSubsonicServer.Companion.ok
 import com.pixel.player.data.network.navidrome.NavidromeApiService
 import com.pixel.player.data.network.navidrome.param
+import com.pixel.player.data.youtube.YouTubeLyricsFetcher
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
@@ -63,7 +64,8 @@ class CloudSongLyricsSourceTest {
             offlineRepository = mockk(relaxed = true),
             navidromeAccounts = { navidromeAccounts },
             jellyfinRepository = { jellyfinRepository },
-            jellyfinApi = jellyfinApi
+            jellyfinApi = jellyfinApi,
+            youTubeLyrics = { mockk<YouTubeLyricsFetcher>() }
         )
     }
 
@@ -194,7 +196,8 @@ class CloudSongLyricsSourceTest {
             offlineRepository = mockk(relaxed = true),
             navidromeAccounts = { signedOut },
             jellyfinRepository = { mockk() },
-            jellyfinApi = JellyfinApiService({ jellyfinClient }, JellyfinDeviceId { "test-device" })
+            jellyfinApi = JellyfinApiService({ jellyfinClient }, JellyfinDeviceId { "test-device" }),
+            youTubeLyrics = { mockk<YouTubeLyricsFetcher>() }
         )
 
         assertThat(source.serverLyrics(song(navidromeId = "s1"))).isNull()

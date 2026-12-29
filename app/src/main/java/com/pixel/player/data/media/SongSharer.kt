@@ -68,6 +68,9 @@ class SongSharer @Inject constructor(
         when (SongSource.of(song)) {
             // While a station plays, the title is the song it announces. The album stays its name.
             SongSource.RADIO -> ShareableSong.Station(name = song.album, url = song.contentUriString)
+            SongSource.YOUTUBE -> song.youTubeVideoId
+                ?.let { ShareableSong.Station(name = song.title, url = "https://music.youtube.com/watch?v=$it") }
+                ?: ShareableSong.Missing
             SongSource.SERVER ->
                 cloudOfflineRepository.get().resolveLocalUri(song.contentUriString)?.toFile()?.let { ownCopy(song, it) }
                     ?: ShareableSong.NeedsDownload

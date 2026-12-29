@@ -365,6 +365,11 @@ dependencies {
     implementation(libs.ktor.server.core)
     implementation(libs.ktor.server.cio)
 
+    // YouTube Music search + stream extraction (InnerTubeX by MetrolistGroup, GPL-3.0).
+    // The host supplies the Ktor engine; InnerTubeX brings its own client core.
+    implementation(libs.innertubex)
+    implementation(libs.ktor.client.okhttp)
+
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.androidx.security.crypto)

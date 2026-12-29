@@ -35,6 +35,7 @@ import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.CloudQueue
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.SmartDisplay
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -101,12 +102,15 @@ import com.pixel.player.presentation.viewmodel.ExternalServiceAccount
 import com.pixel.player.presentation.viewmodel.ListenBrainzConnectState
 import com.pixel.player.presentation.viewmodel.ListenBrainzStatsUiState
 import com.pixel.player.presentation.viewmodel.ListenBrainzUiModel
+import com.pixel.player.presentation.viewmodel.YouTubeUiModel
+import com.pixel.player.presentation.youtube.auth.YouTubeLoginActivity
 import com.pixel.player.utils.asString
 import java.text.NumberFormat
 import kotlinx.collections.immutable.ImmutableList
 import com.pixel.player.presentation.components.screenContentPadding
 
 private const val LISTENBRAINZ_SETTING_KEY = "item_accounts_listenbrainz"
+private const val YOUTUBE_SETTING_KEY = "item_accounts_youtube"
 
 @Composable
 fun AccountsScreen(
@@ -114,6 +118,7 @@ fun AccountsScreen(
     highlightKey: String? = null,
     onOpenNavidromeDashboard: () -> Unit = {},
     onOpenJellyfinDashboard: () -> Unit = {},
+    onOpenYouTube: () -> Unit = {},
     viewModel: AccountsViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
@@ -133,9 +138,14 @@ fun AccountsScreen(
 
     ScrollToSettingsHighlight(lazyListState) { key ->
         val accounts = uiState.connectedAccounts
-        val connectedIndex = accounts.indexOfFirst { it.service == ExternalServiceAccount.LISTENBRAINZ }
+        val highlightService = when (key) {
+            LISTENBRAINZ_SETTING_KEY -> ExternalServiceAccount.LISTENBRAINZ
+            YOUTUBE_SETTING_KEY -> ExternalServiceAccount.YOUTUBE
+            else -> null
+        }
+        val connectedIndex = accounts.indexOfFirst { it.service == highlightService }
         when {
-            key != LISTENBRAINZ_SETTING_KEY || uiState.isLoading -> null
+            highlightService == null || uiState.isLoading -> null
             accounts.isEmpty() -> 0
             // One title above the linked accounts, and another above the services still available.
             connectedIndex >= 0 -> connectedIndex + 1
@@ -152,6 +162,7 @@ fun AccountsScreen(
                 service = service,
                 onOpenNavidromeDashboard = onOpenNavidromeDashboard,
                 onOpenJellyfinDashboard = onOpenJellyfinDashboard,
+                onOpenYouTube = onOpenYouTube,
                 preferDashboard = false
             )
         }
@@ -199,12 +210,15 @@ fun AccountsScreen(
                                 service = account.service,
                                 onOpenNavidromeDashboard = onOpenNavidromeDashboard,
                                 onOpenJellyfinDashboard = onOpenJellyfinDashboard,
+                                onOpenYouTube = onOpenYouTube,
                                 preferDashboard = true
                             )
                         },
                         onLogout = {
-                            // Nothing of the library hangs on ListenBrainz.
-                            if (account.service == ExternalServiceAccount.LISTENBRAINZ) {
+                            // Nothing of the library hangs on ListenBrainz or YouTube.
+                            if (account.service == ExternalServiceAccount.LISTENBRAINZ ||
+                                account.service == ExternalServiceAccount.YOUTUBE
+                            ) {
                                 viewModel.logout(account.service)
                             } else {
                                 serviceToDisconnect = account.service
@@ -242,8 +256,22 @@ fun AccountsScreen(
                             } else {
                                 null
                             }
+                            ExternalServiceAccount.YOUTUBE -> {
+                                {
+                                    uiState.youTube?.let { youTube ->
+                                        YouTubeCardExtras(
+                                            model = youTube,
+                                            onToggleSyncLiked = viewModel::setYouTubeSyncLiked,
+                                            onToggleSyncLibrary = viewModel::setYouTubeSyncLibrary,
+                                            onToggleSyncPlaylists = viewModel::setYouTubeSyncPlaylists,
+                                            onToggleUseLoginForBrowse = viewModel::setYouTubeUseLoginForBrowse,
+                                            onReconnect = { onConnectService(ExternalServiceAccount.YOUTUBE) }
+                                        )
+                                    }
+                                }
+                            }
                         },
-                        modifier = Modifier.listenBrainzHighlight(account.service, highlightKey, appCornerShape(28.dp))
+                        modifier = Modifier.serviceHighlight(account.service, highlightKey, appCornerShape(28.dp))
                     )
                 }
 
@@ -291,7 +319,7 @@ fun AccountsScreen(
                 },
                 onDismiss = { serviceToDisconnect = null }
             )
-            ExternalServiceAccount.LISTENBRAINZ, null -> Unit
+            ExternalServiceAccount.LISTENBRAINZ, ExternalServiceAccount.YOUTUBE, null -> Unit
         }
 
         LocalNetworkPermissionRequest(
@@ -384,15 +412,17 @@ private fun StatTile(
     }
 }
 
-/** ListenBrainz is the one service settings search lists on its own. */
-private fun Modifier.listenBrainzHighlight(
+/** ListenBrainz and YouTube are the services settings search lists on their own. */
+private fun Modifier.serviceHighlight(
     service: ExternalServiceAccount,
     highlightKey: String?,
     shape: Shape
-): Modifier = if (service == ExternalServiceAccount.LISTENBRAINZ) {
-    settingHighlight(itemKey = LISTENBRAINZ_SETTING_KEY, highlightKey = highlightKey, shape = shape)
-} else {
-    this
+): Modifier = when (service) {
+    ExternalServiceAccount.LISTENBRAINZ ->
+        settingHighlight(itemKey = LISTENBRAINZ_SETTING_KEY, highlightKey = highlightKey, shape = shape)
+    ExternalServiceAccount.YOUTUBE ->
+        settingHighlight(itemKey = YOUTUBE_SETTING_KEY, highlightKey = highlightKey, shape = shape)
+    else -> this
 }
 
 @Composable
@@ -643,6 +673,14 @@ private fun servicePalette(service: ExternalServiceAccount): ServicePalette {
             primaryActionContainer = Color(0xFFFFE3D3),
             primaryActionTint = Color(0xFFA84A17)
         )
+        ExternalServiceAccount.YOUTUBE -> ServicePalette(
+            iconContainer = Color(0xFFFF0000),
+            iconTint = Color.White,
+            statusContainer = Color(0xFFFFE5E5),
+            statusTint = Color(0xFFB71C1C),
+            primaryActionContainer = Color(0xFFFFE5E5),
+            primaryActionTint = Color(0xFFC62828)
+        )
     }
 }
 
@@ -651,6 +689,7 @@ private fun accountIcon(service: ExternalServiceAccount): ImageVector {
         ExternalServiceAccount.NAVIDROME -> Icons.Rounded.CloudQueue
         ExternalServiceAccount.JELLYFIN -> Icons.Rounded.CloudQueue
         ExternalServiceAccount.LISTENBRAINZ -> Icons.Rounded.GraphicEq
+        ExternalServiceAccount.YOUTUBE -> Icons.Rounded.SmartDisplay
     }
 }
 
@@ -701,6 +740,7 @@ private fun serviceDisplayName(service: ExternalServiceAccount): String {
         ExternalServiceAccount.NAVIDROME -> stringResource(R.string.navidrome_provider_name)
         ExternalServiceAccount.JELLYFIN -> stringResource(R.string.auth_jellyfin_title)
         ExternalServiceAccount.LISTENBRAINZ -> stringResource(R.string.accounts_listenbrainz_title)
+        ExternalServiceAccount.YOUTUBE -> stringResource(R.string.youtube_account_title)
     }
 }
 
@@ -709,6 +749,7 @@ private fun openService(
     service: ExternalServiceAccount,
     onOpenNavidromeDashboard: () -> Unit,
     onOpenJellyfinDashboard: () -> Unit,
+    onOpenYouTube: () -> Unit = {},
     preferDashboard: Boolean
 ) {
     when (service) {
@@ -737,6 +778,16 @@ private fun openService(
                 context = context,
                 intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://listenbrainz.org"))
             )
+        }
+        ExternalServiceAccount.YOUTUBE -> {
+            if (preferDashboard) {
+                onOpenYouTube()
+            } else {
+                safeStartActivity(
+                    context = context,
+                    intent = Intent(context, YouTubeLoginActivity::class.java)
+                )
+            }
         }
     }
 }
@@ -791,7 +842,7 @@ private fun ConnectServiceButton(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .listenBrainzHighlight(service, highlightKey, appCornerShape(18.dp))
+            .serviceHighlight(service, highlightKey, appCornerShape(18.dp))
     ) {
         when (service) {
             ExternalServiceAccount.JELLYFIN -> Icon(
@@ -806,6 +857,11 @@ private fun ConnectServiceButton(
             )
             ExternalServiceAccount.LISTENBRAINZ -> Icon(
                 imageVector = Icons.Rounded.GraphicEq,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp)
+            )
+            ExternalServiceAccount.YOUTUBE -> Icon(
+                imageVector = Icons.Rounded.SmartDisplay,
                 contentDescription = null,
                 modifier = Modifier.size(18.dp)
             )
@@ -883,6 +939,73 @@ private fun ListenBrainzCardExtras(
         model.serverUrl?.let { serverUrl ->
             Text(
                 text = stringResource(R.string.accounts_listenbrainz_custom_server, serverUrl),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun YouTubeCardExtras(
+    model: YouTubeUiModel,
+    onToggleSyncLiked: (Boolean) -> Unit,
+    onToggleSyncLibrary: (Boolean) -> Unit,
+    onToggleSyncPlaylists: (Boolean) -> Unit,
+    onToggleUseLoginForBrowse: (Boolean) -> Unit,
+    onReconnect: () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (model.needsReauth) {
+            Surface(
+                shape = appCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.errorContainer,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                    Text(
+                        text = stringResource(R.string.youtube_account_needs_reauth),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer
+                    )
+                    TextButton(onClick = onReconnect) {
+                        Text(
+                            text = stringResource(R.string.youtube_account_sign_in_again),
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+        }
+        ScrobbleSourceToggleRow(
+            label = stringResource(R.string.youtube_sync_liked),
+            checked = model.syncLiked,
+            onCheckedChange = onToggleSyncLiked
+        )
+        ScrobbleSourceToggleRow(
+            label = stringResource(R.string.youtube_sync_library),
+            checked = model.syncLibrary,
+            onCheckedChange = onToggleSyncLibrary
+        )
+        ScrobbleSourceToggleRow(
+            label = stringResource(R.string.youtube_sync_playlists),
+            checked = model.syncPlaylists,
+            onCheckedChange = onToggleSyncPlaylists
+        )
+        ScrobbleSourceToggleRow(
+            label = stringResource(R.string.youtube_use_login_for_browse),
+            checked = model.useLoginForBrowse,
+            onCheckedChange = onToggleUseLoginForBrowse
+        )
+        Text(
+            text = stringResource(R.string.youtube_account_toggle_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        // The card title line already shows the name, or the email when there is no name.
+        if (!model.accountName.isNullOrBlank() && !model.accountEmail.isNullOrBlank()) {
+            Text(
+                text = model.accountEmail,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

@@ -6,6 +6,7 @@ import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.source.MediaSource
 import com.pixel.player.data.service.player.isCanonicalCloudPlaybackUri
+import com.pixel.player.data.service.player.isHttpForbidden
 import com.pixel.player.data.service.player.isServerUnreachable
 import java.io.FileNotFoundException
 
@@ -13,7 +14,10 @@ internal const val MAX_CONSECUTIVE_PLAYBACK_ERRORS = 5
 
 /** What playback does after an error that the engine can't recover from. */
 internal enum class PlaybackErrorStep {
-    /** Load the song again at its position: its download was deleted, the server still has it. */
+    /**
+     * Load the song again at its position: its download was deleted but the server still has
+     * it, or its signed stream URL expired (403) and resolving again gives a fresh one.
+     */
     RELOAD,
 
     /** Keep the song and its position; only a song that plays without the server may follow. */
@@ -38,6 +42,9 @@ internal fun playbackErrorStep(
 ): PlaybackErrorStep = when {
     isCloudSong && isServerUnreachable(error) -> PlaybackErrorStep.STAY
     consecutiveErrors >= MAX_CONSECUTIVE_PLAYBACK_ERRORS -> PlaybackErrorStep.STOP
+    // Bounded by the consecutive-error cap above: a stream that keeps answering 403 after
+    // fresh resolves still stops instead of reloading forever.
+    isCloudSong && isHttpForbidden(error) -> PlaybackErrorStep.RELOAD
     isCloudSong && generateSequence(error) { it.cause }.any { it is FileNotFoundException } ->
         PlaybackErrorStep.RELOAD
     hasOtherNextSong -> PlaybackErrorStep.SKIP

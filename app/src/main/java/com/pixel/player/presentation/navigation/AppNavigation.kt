@@ -73,6 +73,7 @@ import com.pixel.player.presentation.screens.CollageSettingsScreen
 import com.pixel.player.presentation.screens.PlaylistDetailScreen
 import com.pixel.player.presentation.screens.RecentlyPlayedScreen
 import com.pixel.player.presentation.radio.RadioScreen
+import com.pixel.player.presentation.youtube.YouTubeScreen
 
 import com.pixel.player.presentation.screens.AboutScreen
 import com.pixel.player.presentation.screens.LicensesScreen
@@ -210,6 +211,9 @@ fun AppNavigation(
                             },
                             onOpenJellyfinDashboard = {
                                 navController.navigateSafely(Screen.JellyfinDashboard.route)
+                            },
+                            onOpenYouTube = {
+                                navController.navigateSafely(Screen.YouTube.route)
                             }
                         )
                     }
@@ -313,6 +317,14 @@ fun AppNavigation(
             composable(Screen.Radio.route) {
                 ScreenWrapper(navController = navController, playerViewModel = playerViewModel, animatedVisibilityScope = this, contentMaxWidth = SongListMaxWidth) {
                     RadioScreen(
+                        navController = navController,
+                        playerViewModel = playerViewModel
+                    )
+                }
+            }
+            composable(Screen.YouTube.route) {
+                ScreenWrapper(navController = navController, playerViewModel = playerViewModel, animatedVisibilityScope = this, contentMaxWidth = SongListMaxWidth) {
+                    YouTubeScreen(
                         navController = navController,
                         playerViewModel = playerViewModel
                     )

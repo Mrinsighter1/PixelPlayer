@@ -44,6 +44,8 @@ The Jellyfin FFmpeg decoder bundled in the APK is GPL-3.0, consistent with the P
 | --- | --- | --- | --- |
 | `com.github.racra:smooth-corner-rect-android-compose:v1.0.0` | Direct Compose UI dependency | `https://github.com/racra/smooth-corner-rect-android-compose` | POM/upstream declare MIT |
 | `com.github.philburk:jsyn:3f6b44b853bccc0d2e3027104d575fcc5ccb6d4e` | Transitive dependency of `androidx.media3:media3-exoplayer-midi` | `https://github.com/philburk/jsyn` | POM declares Apache-2.0 |
+| `com.github.MetrolistGroup.innertubex:innertubex:v0.14.0` | YouTube Music search and stream extraction (fork addition, inspired by Mochy Music's playing strategy) | `https://github.com/MetrolistGroup/innertubex` | Upstream declares GPL-3.0 |
+| `com.github.MetrolistGroup.quackjs:quackjs` | Transitive dependency of InnerTubeX (player cipher backend) | `https://github.com/MetrolistGroup/quackjs` | Upstream declares GPL-3.0 |
 
 ## Main Library License Families
 

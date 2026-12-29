@@ -12,6 +12,8 @@ import com.pixel.player.data.navidrome.NavidromeAccountSummary
 import com.pixel.player.data.navidrome.NavidromeAccounts
 import com.pixel.player.data.network.navidrome.ServerCapabilities
 import com.pixel.player.data.preferences.ListenBrainzPreferencesRepository
+import com.pixel.player.data.preferences.YouTubePreferencesRepository
+import com.pixel.player.data.youtube.YouTubeAccountRepository
 import com.pixel.player.data.stream.LocalNetworkAccess
 import com.pixel.player.utils.UserText
 import com.pixel.player.utils.userText
@@ -41,7 +43,8 @@ private const val PROFILE_STATS_POLL_MS = 20_000L
 enum class ExternalServiceAccount {
     NAVIDROME,
     JELLYFIN,
-    LISTENBRAINZ
+    LISTENBRAINZ,
+    YOUTUBE
 }
 
 data class ExternalAccountUiModel(
@@ -66,6 +69,16 @@ data class ListenBrainzUiModel(
     val scrobbleLocal: Boolean,
     val scrobbleNavidrome: Boolean,
     val scrobbleJellyfin: Boolean
+)
+
+data class YouTubeUiModel(
+    val accountName: String?,
+    val accountEmail: String?,
+    val needsReauth: Boolean,
+    val syncLiked: Boolean,
+    val syncLibrary: Boolean,
+    val syncPlaylists: Boolean,
+    val useLoginForBrowse: Boolean
 )
 
 sealed interface ListenBrainzStatsUiState {
@@ -96,7 +109,8 @@ data class AccountsUiState(
     val isLoading: Boolean = true,
     val connectedAccounts: List<ExternalAccountUiModel> = emptyList(),
     val disconnectedServices: ImmutableList<ExternalServiceAccount> = persistentListOf(),
-    val listenBrainz: ListenBrainzUiModel? = null
+    val listenBrainz: ListenBrainzUiModel? = null,
+    val youTube: YouTubeUiModel? = null
 )
 
 @HiltViewModel
@@ -105,6 +119,8 @@ class AccountsViewModel @Inject constructor(
     private val jellyfinRepository: JellyfinRepository,
     private val listenBrainzRepository: ListenBrainzRepository,
     private val listenBrainzPreferences: ListenBrainzPreferencesRepository,
+    private val youTubeAccountRepository: YouTubeAccountRepository,
+    private val youTubePreferences: YouTubePreferencesRepository,
     private val localNetworkAccess: LocalNetworkAccess
 ) : ViewModel() {
 
@@ -187,6 +203,30 @@ class AccountsViewModel @Inject constructor(
         }
     }
 
+    private val youTubeStateFlow = combine(
+        youTubeAccountRepository.accountState,
+        youTubePreferences.syncLiked,
+        youTubePreferences.syncLibrary,
+        combine(
+            youTubePreferences.syncPlaylists,
+            youTubePreferences.useLoginForBrowse
+        ) { playlists, browse -> playlists to browse }
+    ) { account, syncLiked, syncLibrary, syncRest ->
+        if (account.isConnected) {
+            YouTubeUiModel(
+                accountName = account.accountName,
+                accountEmail = account.accountEmail,
+                needsReauth = account.needsReauth,
+                syncLiked = syncLiked,
+                syncLibrary = syncLibrary,
+                syncPlaylists = syncRest.first,
+                useLoginForBrowse = syncRest.second
+            )
+        } else {
+            null
+        }
+    }
+
     private val _listenBrainzConnectState =
         MutableStateFlow<ListenBrainzConnectState>(ListenBrainzConnectState.Idle)
     val listenBrainzConnectState: StateFlow<ListenBrainzConnectState> =
@@ -196,8 +236,9 @@ class AccountsViewModel @Inject constructor(
         navidromeStateFlow,
         jellyfinStateFlow,
         listenBrainzStateFlow,
+        youTubeStateFlow,
         loggingOutServices
-    ) { navidromeState, jellyfinState, listenBrainz, activeLogouts ->
+    ) { navidromeState, jellyfinState, listenBrainz, youTube, activeLogouts ->
         val (navidromeSummaries, navidromePlaylistCount) = navidromeState
         val navidromeConnected = navidromeSummaries.isNotEmpty()
 
@@ -242,19 +283,34 @@ class AccountsViewModel @Inject constructor(
                     )
                 )
             }
+            if (youTube != null) {
+                add(
+                    ExternalAccountUiModel(
+                        service = ExternalServiceAccount.YOUTUBE,
+                        title = "YouTube Music",
+                        accountLabel = youTube.accountName?.takeIf { it.isNotBlank() }
+                            ?: youTube.accountEmail?.takeIf { it.isNotBlank() },
+                        syncedContentLabel = userText(R.string.youtube_account_synced_label),
+                        isLoggingOut = ExternalServiceAccount.YOUTUBE in activeLogouts,
+                        needsSignIn = youTube.needsReauth
+                    )
+                )
+            }
         }
 
         val disconnectedServices = buildList {
             if (!navidromeConnected) add(ExternalServiceAccount.NAVIDROME)
             if (!jellyfinState.connected) add(ExternalServiceAccount.JELLYFIN)
             if (listenBrainz == null) add(ExternalServiceAccount.LISTENBRAINZ)
+            if (youTube == null) add(ExternalServiceAccount.YOUTUBE)
         }
 
         AccountsUiState(
             isLoading = false,
             connectedAccounts = connectedAccounts,
             disconnectedServices = disconnectedServices.toImmutableList(),
-            listenBrainz = listenBrainz
+            listenBrainz = listenBrainz,
+            youTube = youTube
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AccountsUiState())
 
@@ -275,6 +331,8 @@ class AccountsViewModel @Inject constructor(
                         ExternalServiceAccount.NAVIDROME -> navidromeAccounts.removeAll()
                         ExternalServiceAccount.JELLYFIN -> jellyfinRepository.logout()
                         ExternalServiceAccount.LISTENBRAINZ -> listenBrainzRepository.disconnect()
+                        // Nothing of the library hangs on YouTube either; songs are ephemeral.
+                        ExternalServiceAccount.YOUTUBE -> youTubeAccountRepository.disconnect()
                     }
                 }
             } finally {
@@ -325,5 +383,21 @@ class AccountsViewModel @Inject constructor(
 
     fun setListenBrainzScrobbleJellyfin(enabled: Boolean) {
         viewModelScope.launch { listenBrainzPreferences.setScrobbleJellyfin(enabled) }
+    }
+
+    fun setYouTubeSyncLiked(enabled: Boolean) {
+        viewModelScope.launch { youTubePreferences.setSyncLiked(enabled) }
+    }
+
+    fun setYouTubeSyncLibrary(enabled: Boolean) {
+        viewModelScope.launch { youTubePreferences.setSyncLibrary(enabled) }
+    }
+
+    fun setYouTubeSyncPlaylists(enabled: Boolean) {
+        viewModelScope.launch { youTubePreferences.setSyncPlaylists(enabled) }
+    }
+
+    fun setYouTubeUseLoginForBrowse(enabled: Boolean) {
+        viewModelScope.launch { youTubePreferences.setUseLoginForBrowse(enabled) }
     }
 }

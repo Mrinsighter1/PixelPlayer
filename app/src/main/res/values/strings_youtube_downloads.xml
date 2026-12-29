@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- YouTube Music downloads (English only for now; other locales fall back). -->
+    <string name="youtube_downloads_provider">YouTube Music</string>
+    <string name="youtube_download_song">Download song</string>
+    <string name="youtube_download_queued">Download queued</string>
+    <string name="youtube_downloaded">Downloaded</string>
+    <string name="youtube_download_all">Download all</string>
+    <string name="youtube_open_downloads">Downloads</string>
+</resources>
