@@ -27,8 +27,10 @@ import com.pixel.player.data.offline.OfflineDownloadError
 import com.pixel.player.data.offline.OfflineDownloadException
 import com.pixel.player.data.offline.OfflineDownloadStatus
 import com.pixel.player.data.offline.PartialDownload
+import com.pixel.player.data.service.player.youTubeVideoIdOf
 import com.pixel.player.data.stream.CloudStreamSecurity
 import com.pixel.player.data.stream.UnsafeStreamException
+import com.pixel.player.data.youtube.YouTubeStreamResolver
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import java.io.File
@@ -62,6 +64,7 @@ class CloudTrackDownloadWorker @AssistedInject constructor(
     private val navidromeAccounts: NavidromeAccounts,
     private val navidromeStreamProfileSelector: NavidromeStreamProfileSelector,
     private val jellyfinRepository: JellyfinRepository,
+    private val youTubeStreamResolver: dagger.Lazy<YouTubeStreamResolver>,
     private val exports: CloudDownloadExports,
     private val cloudOfflineRepository: CloudOfflineRepository,
     private val locations: DownloadLocations,
@@ -180,7 +183,16 @@ class CloudTrackDownloadWorker @AssistedInject constructor(
                 throw error
             }
             Timber.tag(TAG).w(error, "Cloud track download failed for %s", sourceUri)
-            val failure = failureOf(error, directory)
+            var failure = failureOf(error, directory)
+            if (failure.error == OfflineDownloadError.ACCESS_DENIED &&
+                CloudOfflineRepository.providerFor(sourceUri) == "youtube"
+            ) {
+                // A signed YouTube URL that is refused (403) is usually expired or
+                // rejected for its client, not a lost account: exclude that client
+                // and let the retry resolve through another one.
+                youTubeVideoIdOf(sourceUri)?.let { youTubeStreamResolver.get().invalidate(it) }
+                failure = connectionLost()
+            }
             endFailedRun(entity, partial, if (isAnsweredByLoginPage(failure)) connectionLost() else failure)
         } finally {
             storage.release(downloadId)
@@ -532,6 +544,32 @@ class CloudTrackDownloadWorker @AssistedInject constructor(
                         .orEmpty(),
                     allowedHost = jellyfinRepository.serverUrl,
                     variant = "original"
+                )
+            }
+            "youtube" -> {
+                val videoId = youTubeVideoIdOf(sourceUri)
+                    ?.takeIf { id -> id.all { it.isLetterOrDigit() || it == '-' || it == '_' } }
+                    ?: throw OfflineDownloadException(error = null, "Invalid YouTube video identifier")
+                val resolver = youTubeStreamResolver.get()
+                // A URL cached for playback may expire during the download; extract a
+                // fresh one. Extraction failing (no stream, bot check) is an IOException
+                // and retries like a lost connection.
+                resolver.refresh(videoId)
+                val stream = resolver.resolve(videoId)
+                if (stream.mimeType?.contains("mpegurl", ignoreCase = true) == true) {
+                    // An HLS playlist is not a file that can be saved; another run may
+                    // walk to a client that offers a direct stream.
+                    resolver.invalidate(videoId)
+                    throw connectionLost()
+                }
+                DownloadSource(
+                    url = stream.url,
+                    headers = stream.headers,
+                    // Signed stream URLs live on *.googlevideo.com; the suffix check
+                    // in CloudStreamSecurity covers the per-server subdomains.
+                    allowedHost = "https://googlevideo.com",
+                    // A resumed partial must never mix formats.
+                    variant = "youtube-${stream.itag}"
                 )
             }
             else -> throw OfflineDownloadException(error = null, "Unsupported cloud provider")

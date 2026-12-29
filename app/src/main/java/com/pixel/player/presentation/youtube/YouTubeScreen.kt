@@ -27,6 +27,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Downloading
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -72,11 +76,16 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.pixel.player.R
 import com.pixel.player.data.model.Song
+import com.pixel.player.data.offline.OfflineDownload
+import com.pixel.player.data.offline.OfflineDownloadStatus
 import com.pixel.player.data.youtube.YouTubePlaylist
+import com.pixel.player.presentation.components.CloudDownloadToasts
 import com.pixel.player.presentation.components.CollapsibleTopBarScreen
 import com.pixel.player.presentation.components.MiniPlayerHeight
 import com.pixel.player.presentation.components.screenContentPadding
+import com.pixel.player.presentation.navigation.Screen
 import com.pixel.player.presentation.navigation.rememberBackAction
+import com.pixel.player.presentation.viewmodel.CloudDownloadsViewModel
 import com.pixel.player.presentation.viewmodel.PlayerViewModel
 import com.pixel.player.presentation.youtube.auth.YouTubeLoginActivity
 import com.pixel.player.utils.formatDuration
@@ -94,7 +103,9 @@ fun YouTubeScreen(
     navController: NavController,
     playerViewModel: PlayerViewModel,
     viewModel: YouTubeViewModel = hiltViewModel(),
+    downloadsViewModel: CloudDownloadsViewModel = hiltViewModel(),
 ) {
+    CloudDownloadToasts(downloadsViewModel)
     val context = LocalContext.current
     val query by viewModel.query.collectAsStateWithLifecycle()
     val searchResults by viewModel.searchResults.collectAsStateWithLifecycle()
@@ -138,6 +149,30 @@ fun YouTubeScreen(
     // Hearts only while signed in; null hides them on the rows.
     val onToggleLiked: ((Song) -> Unit)? = if (signedIn) viewModel::toggleLiked else null
 
+    // Downloads ride the cloud download queue, same as server songs.
+    val downloadsState by downloadsViewModel.uiState.collectAsStateWithLifecycle()
+    val downloadsByUri = remember(downloadsState) {
+        (downloadsState.completed + downloadsState.active + downloadsState.failed)
+            .associateBy(OfflineDownload::sourceUri)
+    }
+    val onToggleDownload: (Song) -> Unit = remember(downloadsByUri, downloadsViewModel) {
+        { song ->
+            val download = downloadsByUri[song.contentUriString]
+            when (download?.status) {
+                // Queued/downloading tap cancels; downloaded tap removes the file,
+                // matching the song menu's download action.
+                OfflineDownloadStatus.QUEUED,
+                OfflineDownloadStatus.DOWNLOADING,
+                OfflineDownloadStatus.COMPLETE -> downloadsViewModel.remove(download)
+                OfflineDownloadStatus.FAILED, null ->
+                    downloadsViewModel.downloadSelected(listOf(song))
+            }
+        }
+    }
+    val onDownloadAll: (ImmutableList<Song>) -> Unit = remember(downloadsViewModel) {
+        { songs -> downloadsViewModel.downloadSelected(songs) }
+    }
+
     BackHandler(enabled = openPlaylist != null) { viewModel.closePlaylist() }
 
     val lazyListState = rememberLazyListState()
@@ -148,6 +183,17 @@ fun YouTubeScreen(
         title = stringResource(R.string.youtube_title),
         onBackClick = rememberBackAction(navController),
         lazyListState = lazyListState,
+        actions = {
+            IconButton(
+                onClick = { navController.navigate(Screen.CloudDownloads.createRoute()) },
+                shapes = IconButtonDefaults.shapes(),
+            ) {
+                Icon(
+                    Icons.Rounded.Download,
+                    contentDescription = stringResource(R.string.youtube_open_downloads),
+                )
+            }
+        },
     ) { topBar ->
         LazyColumn(
             state = lazyListState,
@@ -193,6 +239,8 @@ fun YouTubeScreen(
                             currentSongId = currentSongId,
                             likedVideoIds = likedVideoIds,
                             onToggleLiked = onToggleLiked,
+                            downloadsByUri = downloadsByUri,
+                            onToggleDownload = onToggleDownload,
                             play = play,
                             onRetry = viewModel::retry,
                         )
@@ -208,6 +256,9 @@ fun YouTubeScreen(
                     currentSongId = currentSongId,
                     likedVideoIds = likedVideoIds,
                     onToggleLiked = onToggleLiked,
+                    downloadsByUri = downloadsByUri,
+                    onToggleDownload = onToggleDownload,
+                    onDownloadAll = onDownloadAll,
                     play = play,
                     onRetry = viewModel::retry,
                     onSignIn = onSignIn,
@@ -222,6 +273,9 @@ fun YouTubeScreen(
                     currentSongId = currentSongId,
                     likedVideoIds = likedVideoIds,
                     onToggleLiked = onToggleLiked,
+                    downloadsByUri = downloadsByUri,
+                    onToggleDownload = onToggleDownload,
+                    onDownloadAll = onDownloadAll,
                     play = play,
                     onRetry = viewModel::retry,
                     onSignIn = onSignIn,
@@ -265,6 +319,9 @@ fun YouTubeScreen(
                             currentSongId = currentSongId,
                             likedVideoIds = likedVideoIds,
                             onToggleLiked = onToggleLiked,
+                            downloadsByUri = downloadsByUri,
+                            onToggleDownload = onToggleDownload,
+                            onDownloadAll = onDownloadAll,
                             play = play,
                             onRetry = viewModel::retry,
                             onSignIn = onSignIn,
@@ -415,6 +472,9 @@ private fun LazyListScope.syncedSongSection(
     currentSongId: String?,
     likedVideoIds: Set<String>,
     onToggleLiked: ((Song) -> Unit)?,
+    downloadsByUri: Map<String, OfflineDownload>,
+    onToggleDownload: (Song) -> Unit,
+    onDownloadAll: (ImmutableList<Song>) -> Unit,
     play: (ImmutableList<Song>, Int) -> Unit,
     onRetry: () -> Unit,
     onSignIn: () -> Unit,
@@ -435,7 +495,8 @@ private fun LazyListScope.syncedSongSection(
         }
         else -> songSection(
             keyPrefix, results, emptyTextRes, currentSongId, likedVideoIds, onToggleLiked,
-            play, onRetry, idleAsLoading = true,
+            downloadsByUri, onToggleDownload, play, onRetry,
+            idleAsLoading = true, onDownloadAll = onDownloadAll,
         )
     }
 }
@@ -447,9 +508,12 @@ private fun LazyListScope.songSection(
     currentSongId: String?,
     likedVideoIds: Set<String>,
     onToggleLiked: ((Song) -> Unit)?,
+    downloadsByUri: Map<String, OfflineDownload>,
+    onToggleDownload: (Song) -> Unit,
     play: (ImmutableList<Song>, Int) -> Unit,
     onRetry: () -> Unit,
     idleAsLoading: Boolean = false,
+    onDownloadAll: ((ImmutableList<Song>) -> Unit)? = null,
 ) {
     when (results) {
         // Synced lists are Idle only for the moment before their fetch starts.
@@ -485,6 +549,30 @@ private fun LazyListScope.songSection(
                 }
             } else {
                 val songs = results.value
+                if (onDownloadAll != null) {
+                    item(key = "$keyPrefix:download_all", contentType = "download_all") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp)
+                                .animateItem(fadeInSpec = null, fadeOutSpec = null),
+                            horizontalArrangement = Arrangement.End,
+                        ) {
+                            FilledTonalButton(
+                                onClick = { onDownloadAll(songs) },
+                                shapes = ButtonDefaults.shapes(),
+                            ) {
+                                Icon(
+                                    Icons.Rounded.CloudDownload,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(stringResource(R.string.youtube_download_all))
+                            }
+                        }
+                    }
+                }
                 itemsIndexed(
                     songs,
                     key = { _, song -> "$keyPrefix:${song.id}" },
@@ -495,6 +583,8 @@ private fun LazyListScope.songSection(
                         isCurrent = song.id == currentSongId,
                         isLiked = song.youTubeVideoId?.let { it in likedVideoIds } ?: false,
                         onToggleLiked = onToggleLiked?.let { toggle -> { toggle(song) } },
+                        downloadStatus = downloadsByUri[song.contentUriString]?.status,
+                        onToggleDownload = { onToggleDownload(song) },
                         onPlay = { play(songs, index) },
                         modifier = Modifier
                             .padding(horizontal = 16.dp)
@@ -634,6 +724,8 @@ private fun YouTubeSongRow(
     isCurrent: Boolean,
     isLiked: Boolean,
     onToggleLiked: (() -> Unit)?,
+    downloadStatus: OfflineDownloadStatus?,
+    onToggleDownload: () -> Unit,
     onPlay: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -688,6 +780,29 @@ private fun YouTubeSongRow(
                     style = MaterialTheme.typography.bodyMedium,
                     color = if (isCurrent) colors.onSecondaryContainer else colors.onSurfaceVariant,
                     modifier = Modifier.padding(start = 8.dp),
+                )
+            }
+            IconButton(onClick = onToggleDownload, shapes = IconButtonDefaults.shapes()) {
+                Icon(
+                    imageVector = when (downloadStatus) {
+                        OfflineDownloadStatus.COMPLETE -> Icons.Rounded.CloudDone
+                        OfflineDownloadStatus.QUEUED,
+                        OfflineDownloadStatus.DOWNLOADING -> Icons.Rounded.Downloading
+                        OfflineDownloadStatus.FAILED, null -> Icons.Rounded.CloudDownload
+                    },
+                    contentDescription = stringResource(
+                        when (downloadStatus) {
+                            OfflineDownloadStatus.COMPLETE -> R.string.youtube_downloaded
+                            OfflineDownloadStatus.QUEUED,
+                            OfflineDownloadStatus.DOWNLOADING -> R.string.youtube_download_queued
+                            OfflineDownloadStatus.FAILED, null -> R.string.youtube_download_song
+                        }
+                    ),
+                    tint = when {
+                        downloadStatus == OfflineDownloadStatus.COMPLETE -> colors.primary
+                        isCurrent -> colors.onSecondaryContainer
+                        else -> colors.onSurfaceVariant
+                    },
                 )
             }
             if (onToggleLiked != null) {

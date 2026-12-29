@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="youtube_search_section_title">YouTube Music</string>
+    <string name="youtube_search_queue_name">YouTube Music: %1$s</string>
+    <string name="youtube_search_badge_cd">YouTube Music song</string>
+</resources>

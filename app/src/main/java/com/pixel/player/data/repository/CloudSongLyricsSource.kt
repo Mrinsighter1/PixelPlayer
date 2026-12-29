@@ -11,16 +11,18 @@ import com.pixel.player.data.network.navidrome.ServerCapabilities
 import com.pixel.player.data.network.navidrome.SubsonicLyricsSource
 import com.pixel.player.data.network.navidrome.preferredLyrics
 import com.pixel.player.data.offline.CloudOfflineRepository
+import com.pixel.player.data.youtube.YouTubeLyricsFetcher
 import dagger.Lazy
 import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CancellationException
 import timber.log.Timber
 
 /**
- * Where the "embedded" lyrics of a streamed Navidrome/Subsonic or Jellyfin song come from: the
- * tags of its finished download, else the lyrics its server reads from the file's tags and
- * sidecar files.
+ * Where the "embedded" lyrics of a streamed Navidrome/Subsonic, Jellyfin or YouTube song come
+ * from: the tags of its finished download, else the lyrics its server reads from the file's tags
+ * and sidecar files — or, for YouTube, the lyrics YouTube Music serves for the song.
  *
  * A Navidrome song asks the server of its own account. The repositories are resolved lazily, which
  * keeps their credential restore off the thread that first injects the lyrics repository.
@@ -30,7 +32,8 @@ class CloudSongLyricsSource @Inject constructor(
     private val offlineRepository: CloudOfflineRepository,
     private val navidromeAccounts: Lazy<NavidromeAccounts>,
     private val jellyfinRepository: Lazy<JellyfinRepository>,
-    private val jellyfinApi: JellyfinApiService
+    private val jellyfinApi: JellyfinApiService,
+    private val youTubeLyrics: Lazy<YouTubeLyricsFetcher>
 ) {
     /** The finished download of the streamed [song], or null when it has none. */
     suspend fun offlineCopy(song: Song): File? =
@@ -43,9 +46,17 @@ class CloudSongLyricsSource @Inject constructor(
     suspend fun serverLyrics(song: Song): Lyrics? {
         val navidromeId = song.navidromeId
         val jellyfinId = song.jellyfinId
+        val youTubeVideoId = song.youTubeVideoId
         val result = when {
             navidromeId != null -> subsonicLyrics(navidromeId, song)
             jellyfinId != null -> jellyfinLyrics(jellyfinId)
+            youTubeVideoId != null -> try {
+                Result.success(youTubeLyrics.get().lyrics(youTubeVideoId))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
             else -> return null
         }
         return result

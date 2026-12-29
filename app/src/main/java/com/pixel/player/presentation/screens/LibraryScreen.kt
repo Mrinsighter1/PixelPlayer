@@ -199,6 +199,8 @@ import com.pixel.player.presentation.viewmodel.PlayerViewModel
 import com.pixel.player.presentation.viewmodel.PlaybackQueueSource
 import com.pixel.player.presentation.viewmodel.CloudDownloadsViewModel
 import com.pixel.player.presentation.viewmodel.sharedPlayerViewModel
+import com.pixel.player.presentation.youtube.YouTubeHomeViewModel
+import com.pixel.player.presentation.youtube.YouTubePlaylistsLibrarySection
 import com.pixel.player.presentation.viewmodel.PlaylistUiState
 import com.pixel.player.presentation.viewmodel.PlaylistCreation
 import com.pixel.player.presentation.viewmodel.PlaylistViewModel
@@ -399,6 +401,10 @@ fun LibraryScreen(
     smartMixViewModel: SmartMixViewModel = hiltViewModel()
 ) {
     CloudDownloadToasts(cloudDownloadsViewModel)
+    // Saved YouTube playlists join the playlists tab when signed in; the
+    // section hides itself otherwise and the tab stays exactly as before.
+    val youTubeHomeViewModel: YouTubeHomeViewModel = hiltViewModel()
+    val youTubeHomeState by youTubeHomeViewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val lastTabIndex by playerViewModel.lastLibraryTabIndexFlow.collectAsStateWithLifecycle()
@@ -1756,22 +1762,45 @@ fun LibraryScreen(
                                         }
 
                                         LibraryTabId.PLAYLISTS -> {
-                                            LibraryPlaylistsTab(
-                                                playlistUiState = playlistUiState,
-                                                filteredPlaylists = visiblePlaylists,
-                                                navController = navController,
-                                                playerViewModel = playerViewModel,
-                                                bottomBarHeight = bottomBarHeightDp,
-                                                isRefreshing = isRefreshing,
-                                                onRefresh = onRefresh,
-                                                isSelectionMode = isPlaylistSelectionMode,
-                                                selectedPlaylistIds = selectedPlaylistIds,
-                                                onPlaylistLongPress = onPlaylistLongPress,
-                                                onPlaylistSelectionToggle = onPlaylistSelectionToggle,
-                                                onPlaylistOptionsClick = { showPlaylistMultiSelectionSheet = true },
-                                                isGridView = playerUiState.isPlaylistsGridView,
-                                                onCreatePlaylist = openNewPlaylist
-                                            )
+                                            // Local playlists keep the page; saved YouTube
+                                            // playlists sit under them as a shelf when the
+                                            // account is signed in (hidden otherwise).
+                                            val showYouTubePlaylists =
+                                                youTubeHomeState.showsInLibraryPlaylists
+                                            Column(modifier = Modifier.fillMaxSize()) {
+                                                Box(modifier = Modifier.weight(1f)) {
+                                                    LibraryPlaylistsTab(
+                                                        playlistUiState = playlistUiState,
+                                                        filteredPlaylists = visiblePlaylists,
+                                                        navController = navController,
+                                                        playerViewModel = playerViewModel,
+                                                        bottomBarHeight = if (showYouTubePlaylists) {
+                                                            0.dp
+                                                        } else {
+                                                            bottomBarHeightDp
+                                                        },
+                                                        isRefreshing = isRefreshing,
+                                                        onRefresh = onRefresh,
+                                                        isSelectionMode = isPlaylistSelectionMode,
+                                                        selectedPlaylistIds = selectedPlaylistIds,
+                                                        onPlaylistLongPress = onPlaylistLongPress,
+                                                        onPlaylistSelectionToggle = onPlaylistSelectionToggle,
+                                                        onPlaylistOptionsClick = { showPlaylistMultiSelectionSheet = true },
+                                                        isGridView = playerUiState.isPlaylistsGridView,
+                                                        onCreatePlaylist = openNewPlaylist
+                                                    )
+                                                }
+                                                if (showYouTubePlaylists) {
+                                                    YouTubePlaylistsLibrarySection(
+                                                        playerViewModel = playerViewModel,
+                                                        modifier = Modifier.padding(
+                                                            top = 8.dp,
+                                                            bottom = bottomBarHeightDp + 16.dp
+                                                        ),
+                                                        viewModel = youTubeHomeViewModel
+                                                    )
+                                                }
+                                            }
                                         }
 
                                         LibraryTabId.LIKED -> {

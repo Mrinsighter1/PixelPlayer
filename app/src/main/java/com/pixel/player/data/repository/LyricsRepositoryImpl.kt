@@ -504,19 +504,23 @@ class LyricsRepositoryImpl @Inject constructor(
                     logUnreadableEmbeddedLyrics(tag)
                     unreadableTag = tag
                     // The song may have been streamed, with its server's lyrics, before its download.
-                    return savedFrom(LyricsOrigin.SERVER)
+                    return savedFrom(LyricsOrigin.SERVER) ?: savedFrom(LyricsOrigin.YOUTUBE)
                 }
                 EmbeddedLyricsInspector.Result.Absent -> Unit
             }
-            return if (CloudOfflineRepository.isCloudSong(song)) serverLyrics() else null
+            // A YouTube song asks YouTube Music whether or not it counts as a cloud song yet.
+            val streamed = CloudOfflineRepository.isCloudSong(song) || song.youTubeVideoId != null
+            return if (streamed) serverLyrics() else null
         }
 
         /**
-         * A streamed song's lyrics from its media server, standing in for the tags the app cannot
-         * read from a stream. They never raise the unreadable-tag question: the server parsed them.
+         * A streamed song's lyrics from its media server — or YouTube Music, for a YouTube song —
+         * standing in for the tags the app cannot read from a stream. They never raise the
+         * unreadable-tag question: the server parsed them.
          */
         private suspend fun serverLyrics(): Lyrics? {
-            savedFrom(LyricsOrigin.SERVER)?.let { return it }
+            val origin = if (song.youTubeVideoId != null) LyricsOrigin.YOUTUBE else LyricsOrigin.SERVER
+            savedFrom(origin)?.let { return it }
             if (!mayAskServer || !hasNetwork()) return null
             val lyrics = if (saved == null) {
                 cloudSongLyrics.serverLyrics(song)
@@ -525,7 +529,7 @@ class LyricsRepositoryImpl @Inject constructor(
             }
             if (lyrics == null) return null
             val content = lyricsToRawContent(lyrics) ?: return null
-            return keepAutomatic(song, lyrics, content, LyricsOrigin.SERVER)
+            return keepAutomatic(song, lyrics, content, origin)
         }
     }
 

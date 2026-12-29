@@ -1965,8 +1965,7 @@ class DualPlayerEngine @Inject constructor(
 
     /** The download of a cloud song, or null to stream it. Runs on ExoPlayer's loading thread. */
     private fun findDownloadedCopy(uri: Uri): Uri? {
-        // YouTube songs are never downloaded; don't ask the offline store about them.
-        if (uri.scheme == "youtube") return null
+        // Downloaded YouTube songs play from their file like any cloud download.
         return try {
             runBlocking { cloudOfflineRepository.resolveLocalUri(uri.toString()) }
         } catch (_: InterruptedException) {

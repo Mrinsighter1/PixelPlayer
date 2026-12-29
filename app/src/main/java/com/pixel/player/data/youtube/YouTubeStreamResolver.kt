@@ -19,6 +19,10 @@ data class ResolvedYouTubeStream(
     val headers: Map<String, String>,
     val expiresAtMs: Long,
     val profileId: String?,
+    /** Format id of the stream; downloads name their variant after it. */
+    val itag: Int = 0,
+    val mimeType: String? = null,
+    val contentLengthBytes: Long? = null,
 ) {
     // Signed URLs are secrets; keep them out of logs and crash reports.
     override fun toString(): String =
@@ -65,6 +69,17 @@ class YouTubeStreamResolver @Inject constructor(
         excludedByVideo.getOrPut(videoId) { ConcurrentHashMap.newKeySet() }.add(profileId)
     }
 
+    /**
+     * Drops the cached URL without blaming its client profile, so the next
+     * [resolve] extracts a fresh one. Downloads use this: a URL cached for
+     * playback may expire during a long download, but its profile did
+     * nothing wrong, and excluding profiles on every download would
+     * eventually exclude them all.
+     */
+    fun refresh(videoId: String) {
+        cache.remove(videoId)
+    }
+
     private fun freshCached(videoId: String): ResolvedYouTubeStream? =
         cache[videoId]?.takeIf { it.expiresAtMs - EXPIRY_MARGIN_MS > System.currentTimeMillis() }
 
@@ -93,6 +108,9 @@ class YouTubeStreamResolver @Inject constructor(
             expiresAtMs = stream.expiresAt?.toEpochMilliseconds()
                 ?: (System.currentTimeMillis() + DEFAULT_EXPIRY_MS),
             profileId = stream.profileId,
+            itag = stream.itag,
+            mimeType = stream.mimeType,
+            contentLengthBytes = stream.contentLengthBytes,
         )
         cache[videoId] = resolved
         lastProfileByVideo[videoId] = stream.profileId

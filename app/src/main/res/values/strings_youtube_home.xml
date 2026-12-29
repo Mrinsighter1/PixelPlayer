@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="youtube_home_sign_in_title">YouTube Music</string>
+    <string name="youtube_home_sign_in_subtitle">Sign in to see your liked songs and playlists right here on Home.</string>
+    <string name="youtube_home_sign_in_again_subtitle">Your YouTube Music sign-in expired. Sign in again to bring your liked songs and playlists back to Home.</string>
+    <string name="youtube_home_liked_title">YouTube Music — Liked</string>
+    <string name="youtube_home_playlists_title">Your YT playlists</string>
+    <string name="youtube_home_open_youtube">Open YouTube</string>
+    <string name="youtube_home_play_all">Play all</string>
+    <string name="youtube_home_playlist_loading">Loading songs…</string>
+    <string name="youtube_home_playlist_empty">This playlist has no songs.</string>
+    <string name="youtube_home_playlist_error">Couldn\'t load this playlist. Check your connection.</string>
+</resources>

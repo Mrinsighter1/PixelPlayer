@@ -122,8 +122,10 @@ fun Song.actionsIn(appStorage: File): Set<SongAction> {
         }
 
         SongSource.YOUTUBE -> {
-            // No library row, no file and no download: only its link can be shared.
+            // No library row and no file of its own: its link can be shared, and it can
+            // be downloaded for offline play through the cloud download queue.
             actions += SongAction.SHARE_LINK
+            actions += SongAction.DOWNLOAD
         }
 
         SongSource.EXTERNAL -> {

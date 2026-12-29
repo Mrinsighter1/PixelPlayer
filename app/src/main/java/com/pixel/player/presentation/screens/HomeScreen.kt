@@ -148,6 +148,8 @@ import com.pixel.player.presentation.viewmodel.SmartMixViewModel
 import com.pixel.player.presentation.viewmodel.StatsViewModel
 import com.pixel.player.presentation.viewmodel.StreamingProviderLoginViewModel
 import com.pixel.player.presentation.viewmodel.sharedPlayerViewModel
+import com.pixel.player.presentation.youtube.YouTubeHomeSections
+import com.pixel.player.presentation.youtube.YouTubeHomeViewModel
 import com.pixel.player.ui.theme.ExpTitleTypography
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
@@ -194,6 +196,8 @@ fun HomeScreen(
     val statsViewModel: StatsViewModel = hiltViewModel()
     val recapEntryViewModel: RecapEntryViewModel = hiltViewModel()
     val homeSectionsViewModel: HomeSectionsViewModel = hiltViewModel()
+    val youTubeHomeViewModel: YouTubeHomeViewModel = hiltViewModel()
+    val youTubeHomeState by youTubeHomeViewModel.state.collectAsStateWithLifecycle()
     // Null until the settings are read. Nothing below is collected for a section that is hidden.
     val sections by homeSectionsViewModel.sections.collectAsStateWithLifecycle()
     val showsYourMix = sections?.shows(HomeSection.YOUR_MIX) == true
@@ -496,6 +500,22 @@ fun HomeScreen(
                 ),
                 verticalArrangement = Arrangement.spacedBy(24.dp)
             ) {
+                // YouTube Music lives on Home directly: liked shelf and saved playlists
+                // when signed in, a sign-in card when not. Loads behind Home's own
+                // sections and hides itself on failure, so it never blocks the page.
+                if (sections != null && youTubeHomeState.showsOnHome) {
+                    item(key = "youtube_home_sections", contentType = "youtube_home_sections") {
+                        YouTubeHomeSections(
+                            playerViewModel = playerViewModel,
+                            onOpenYouTube = {
+                                navController.navigateSafely(Screen.YouTube.route)
+                            },
+                            modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null),
+                            viewModel = youTubeHomeViewModel
+                        )
+                    }
+                }
+
                 // Every item animates its placement: one that does not jumps through its moving
                 // neighbours when a section comes or goes.
                 for (section in arrangement) {
