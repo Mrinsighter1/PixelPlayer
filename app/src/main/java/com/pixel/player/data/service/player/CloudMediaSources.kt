@@ -182,12 +182,6 @@ internal class CloudSourceResolver(
     private val resolveStream: (Uri) -> CloudResolvedStream
 ) : ResolvingDataSource.Resolver {
 
-    /** For streams that need no headers, such as the local cloud proxies. */
-    constructor(findDownload: (Uri) -> Uri?, resolveStream: (Uri) -> Uri) : this(
-        findDownload,
-        { uri -> CloudResolvedStream(resolveStream(uri)) }
-    )
-
     private var isChosen = false
     private var download: Uri? = null
 

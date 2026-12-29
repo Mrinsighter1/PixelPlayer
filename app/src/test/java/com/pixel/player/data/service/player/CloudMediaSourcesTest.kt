@@ -121,7 +121,7 @@ class CloudMediaSourcesTest {
         val stream = uri("http://127.0.0.1/song")
         val file = uri("file:///song.opus")
         var download: Uri? = null
-        fun resolver() = CloudSourceResolver(findDownload = { download }, resolveStream = { stream })
+        fun resolver() = CloudSourceResolver(findDownload = { download }, resolveStream = { CloudResolvedStream(stream) })
 
         val firstPlay = resolver()
         assertThat(firstPlay.resolveDataSpec(spec).uri).isSameInstanceAs(stream)
